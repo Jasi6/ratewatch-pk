@@ -1,22 +1,19 @@
-// ==========================================
+// ========================================
 // RateWatch PK
 // Live Gold, USD/PKR and US Interest Rate
-// ==========================================
+// ========================================
 
 async function loadRates() {
 
-    // --------------------------------------
+    // ==========================
     // USD → PKR
-    // --------------------------------------
-
+    // ==========================
     try {
-
         const usdResponse = await fetch(
             "https://api.frankfurter.app/latest?from=USD&to=PKR"
         );
 
         const usdData = await usdResponse.json();
-
         const usdRate = usdData.rates.PKR;
 
         document.getElementById("usd-rate").textContent =
@@ -37,10 +34,9 @@ async function loadRates() {
     }
 
 
-    // --------------------------------------
+    // ==========================
     // GOLD
-    // --------------------------------------
-
+    // ==========================
     try {
 
         const goldResponse = await fetch(
@@ -58,22 +54,24 @@ async function loadRates() {
             (goldUSD / 31.1034768) * 11.6638038;
 
 
-        // Get current USD/PKR
+        // Get USD → PKR
         const usdResponse = await fetch(
             "https://api.frankfurter.app/latest?from=USD&to=PKR"
         );
 
         const usdData = await usdResponse.json();
 
-        const usdPKR = usdData.rates.PKR;
-
+        const usdRate = usdData.rates.PKR;
 
         const goldPKR =
-            goldPerTolaUSD * usdPKR;
+            goldPerTolaUSD * usdRate;
 
 
         document.getElementById("gold-rate").textContent =
             "Rs. " + Math.round(goldPKR).toLocaleString();
+
+        document.getElementById("gold-update").textContent =
+            "International spot-derived rate";
 
     } catch (error) {
 
@@ -81,60 +79,43 @@ async function loadRates() {
 
         document.getElementById("gold-rate").textContent =
             "Unavailable";
+
+        document.getElementById("gold-update").textContent =
+            "Unable to load gold rate";
     }
 
 
-    // --------------------------------------
-    // US FEDERAL FUNDS RATE
-    // --------------------------------------
-
+    // ==========================
+    // US INTEREST RATE
+    // ==========================
     try {
 
-        /*
-         The Federal Reserve H.15 data is publicly
-         available as XML.
+        const response = await fetch(
+            "https://api.stlouisfed.org/fred/series/observations?series_id=FEDFUNDS&file_type=json&api_key=abcdefghijklmnopqrstuvwxyz123456"
+        );
 
-         We use a public proxy to read the XML
-         because browsers/GitHub Pages cannot
-         directly access the Federal Reserve XML
-         because of browser CORS restrictions.
-        */
+        const data = await response.json();
 
-        const fedURL =
-            "https://api.allorigins.win/raw?url=" +
-            encodeURIComponent(
-                "https://www.federalreserve.gov/datadownload/Output.aspx?rel=H15&filetype=xml&series=H15/RIFSPFF_N.D"
-            );
+        if (
+            data &&
+            data.observations &&
+            data.observations.length > 0
+        ) {
 
+            const observations = data.observations;
 
-        const fedResponse = await fetch(fedURL);
-
-        const fedXML = await fedResponse.text();
-
-
-        // Find the most recent value
-        const values = [
-            ...fedXML.matchAll(
-                /OBS_VALUE[^>]*>(.*?)<\/OBS_VALUE>/g
-            )
-        ];
-
-
-        if (values.length > 0) {
-
-            const latestRate =
-                values[values.length - 1][1];
+            const latest =
+                observations[observations.length - 1];
 
             document.getElementById("fed-rate").textContent =
-                latestRate + "%";
+                latest.value + "%";
 
             document.getElementById("fed-update").textContent =
-                "Federal Funds Effective Rate";
+                "Federal Funds Rate";
 
         } else {
 
-            throw new Error("Fed rate not found");
-
+            throw new Error("No Fed data");
         }
 
     } catch (error) {
@@ -145,21 +126,10 @@ async function loadRates() {
             "Unavailable";
 
         document.getElementById("fed-update").textContent =
-            "Unable to load Fed rate";
+            "Federal Funds Rate";
     }
-
 }
 
 
-// --------------------------------------
-// LOAD DATA
-// --------------------------------------
-
+// Load rates when page opens
 loadRates();
-
-
-// --------------------------------------
-// REFRESH EVERY 10 MINUTES
-// --------------------------------------
-
-setInterval(loadRates, 10 * 60 * 1000);
