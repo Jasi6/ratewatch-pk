@@ -1,298 +1,165 @@
 // ==========================================
-// RateWatch PK - Live Financial Data
+// RateWatch PK
+// Live Gold, USD/PKR and US Interest Rate
 // ==========================================
 
-const USD_PKR_API =
-    "https://api.frankfurter.dev/v2/rate/usd/pkr";
+async function loadRates() {
 
-const GOLD_API =
-    "https://xaus.com/api/v1/spot?currency=USD&unit=oz&compact=1";
-
-
-// ------------------------------------------
-// Find the cards already present in index.html
-// ------------------------------------------
-
-const rateElements = document.querySelectorAll(".rate");
-const updatedElements = document.querySelectorAll(".updated");
-
-const goldRateElement = rateElements[0];
-const usdRateElement = rateElements[1];
-const fedRateElement = rateElements[2];
-
-const goldUpdatedElement = updatedElements[0];
-const usdUpdatedElement = updatedElements[1];
-const fedUpdatedElement = updatedElements[2];
-
-
-// ------------------------------------------
-// USD → PKR
-// ------------------------------------------
-
-async function loadUSD() {
+    // --------------------------------------
+    // USD → PKR
+    // --------------------------------------
 
     try {
 
-        const response = await fetch(USD_PKR_API);
+        const usdResponse = await fetch(
+            "https://api.frankfurter.app/latest?from=USD&to=PKR"
+        );
 
-        if (!response.ok) {
-            throw new Error("USD API error");
-        }
+        const usdData = await usdResponse.json();
 
-        const data = await response.json();
+        const usdRate = usdData.rates.PKR;
 
-        const usdPkr = data.rate;
+        document.getElementById("usd-rate").textContent =
+            "Rs. " + usdRate.toFixed(2);
 
-        usdRateElement.textContent =
-            "Rs. " + usdPkr.toFixed(2);
-
-        usdUpdatedElement.textContent =
-            "Updated: " + data.date;
-
-        return usdPkr;
+        document.getElementById("usd-update").textContent =
+            "Updated: " + new Date().toLocaleDateString();
 
     } catch (error) {
 
-        console.error("USD/PKR error:", error);
+        console.error("USD error:", error);
 
-        usdRateElement.textContent =
+        document.getElementById("usd-rate").textContent =
             "Unavailable";
 
-        usdUpdatedElement.textContent =
-            "Unable to load rate";
-
-        return null;
+        document.getElementById("usd-update").textContent =
+            "Unable to load USD rate";
     }
-}
 
 
-// ------------------------------------------
-// GOLD
-// ------------------------------------------
-
-async function loadGold(usdPkr) {
+    // --------------------------------------
+    // GOLD
+    // --------------------------------------
 
     try {
 
-        if (!usdPkr) {
-            throw new Error("USD/PKR unavailable");
-        }
+        const goldResponse = await fetch(
+            "https://api.gold-api.com/price/XAU"
+        );
 
-        const response = await fetch(GOLD_API);
+        const goldData = await goldResponse.json();
 
-        if (!response.ok) {
-            throw new Error("Gold API error");
-        }
-
-        const data = await response.json();
-
-        // Gold price in USD per troy ounce
-        const goldUsdPerOunce = data.spot_usd_oz;
+        const goldUSD = goldData.price;
 
         // 1 troy ounce = 31.1034768 grams
-        const gramsPerOunce = 31.1034768;
+        // 1 Pakistani tola = 11.6638038 grams
 
-        // 1 Pakistani tola = 11.6638125 grams
-        const gramsPerTola = 11.6638125;
+        const goldPerTolaUSD =
+            (goldUSD / 31.1034768) * 11.6638038;
 
-        // Convert USD/oz → PKR/oz
-        const goldPkrPerOunce =
-            goldUsdPerOunce * usdPkr;
 
-        // Convert ounce → tola
-        const goldPkrPerTola =
-            goldPkrPerOunce *
-            (gramsPerTola / gramsPerOunce);
+        // Get current USD/PKR
+        const usdResponse = await fetch(
+            "https://api.frankfurter.app/latest?from=USD&to=PKR"
+        );
 
-        goldRateElement.textContent =
-            "Rs. " +
-            Math.round(goldPkrPerTola).toLocaleString();
+        const usdData = await usdResponse.json();
 
-        goldUpdatedElement.textContent =
-            "International spot-derived rate";
+        const usdPKR = usdData.rates.PKR;
+
+
+        const goldPKR =
+            goldPerTolaUSD * usdPKR;
+
+
+        document.getElementById("gold-rate").textContent =
+            "Rs. " + Math.round(goldPKR).toLocaleString();
 
     } catch (error) {
 
         console.error("Gold error:", error);
 
-        goldRateElement.textContent =
+        document.getElementById("gold-rate").textContent =
             "Unavailable";
-
-        goldUpdatedElement.textContent =
-            "Unable to load gold price";
     }
-}
 
 
-// ------------------------------------------
-// US FEDERAL FUNDS RATE
-// ------------------------------------------
-
-async function loadFedRate() {
+    // --------------------------------------
+    // US FEDERAL FUNDS RATE
+    // --------------------------------------
 
     try {
 
         /*
-         * FRED's DFF series represents the
-         * daily effective federal funds rate.
-         */
+         The Federal Reserve H.15 data is publicly
+         available as XML.
 
-        const response = await fetch(
-            "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFF"
-        );
+         We use a public proxy to read the XML
+         because browsers/GitHub Pages cannot
+         directly access the Federal Reserve XML
+         because of browser CORS restrictions.
+        */
 
-        if (!response.ok) {
-            throw new Error("Fed API error");
+        const fedURL =
+            "https://api.allorigins.win/raw?url=" +
+            encodeURIComponent(
+                "https://www.federalreserve.gov/datadownload/Output.aspx?rel=H15&filetype=xml&series=H15/RIFSPFF_N.D"
+            );
+
+
+        const fedResponse = await fetch(fedURL);
+
+        const fedXML = await fedResponse.text();
+
+
+        // Find the most recent value
+        const values = [
+            ...fedXML.matchAll(
+                /OBS_VALUE[^>]*>(.*?)<\/OBS_VALUE>/g
+            )
+        ];
+
+
+        if (values.length > 0) {
+
+            const latestRate =
+                values[values.length - 1][1];
+
+            document.getElementById("fed-rate").textContent =
+                latestRate + "%";
+
+            document.getElementById("fed-update").textContent =
+                "Federal Funds Effective Rate";
+
+        } else {
+
+            throw new Error("Fed rate not found");
+
         }
-
-        const csv = await response.text();
-
-        const lines = csv.trim().split("\n");
-
-        // Last valid observation
-        for (let i = lines.length - 1; i > 0; i--) {
-
-            const parts = lines[i].split(",");
-
-            const date = parts[0];
-            const value = parts[1];
-
-            if (value && value !== ".") {
-
-                fedRateElement.textContent =
-                    value + "%";
-
-                fedUpdatedElement.textContent =
-                    "Effective Federal Funds Rate • " +
-                    date;
-
-                return;
-            }
-        }
-
-        throw new Error("No Fed rate found");
 
     } catch (error) {
 
         console.error("Fed rate error:", error);
 
-        fedRateElement.textContent =
+        document.getElementById("fed-rate").textContent =
             "Unavailable";
 
-        fedUpdatedElement.textContent =
+        document.getElementById("fed-update").textContent =
             "Unable to load Fed rate";
     }
+
 }
 
 
-// ------------------------------------------
-// START
-// ------------------------------------------
+// --------------------------------------
+// LOAD DATA
+// --------------------------------------
 
-async function updateRates() {
-
-    const usdPkr = await loadUSD();
-
-    await loadGold(usdPkr);
-
-    await loadFedRate();
-}
+loadRates();
 
 
-// Initial load
-updateRates();
+// --------------------------------------
+// REFRESH EVERY 10 MINUTES
+// --------------------------------------
 
-
-// Refresh every 5 minutes
-setInterval(updateRates, 5 * 60 * 1000);
-// ===============================
-// LIVE US FEDERAL FUNDS RATE
-// ===============================
-
-async function loadFedRate() {
-    try {
-        const url =
-            "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTARL,DFEDTARU";
-
-        const response = await fetch(url, {
-            cache: "no-store"
-        });
-
-        if (!response.ok) {
-            throw new Error("Fed data request failed");
-        }
-
-        const csv = await response.text();
-
-        const lines = csv.trim().split("\n");
-
-        if (lines.length < 2) {
-            throw new Error("No Fed data received");
-        }
-
-        // Last row = latest available observation
-        const latest = lines[lines.length - 1];
-
-        const parts = latest.split(",");
-
-        const lowerRate = parseFloat(parts[1]);
-        const upperRate = parseFloat(parts[2]);
-
-        if (isNaN(lowerRate) || isNaN(upperRate)) {
-            throw new Error("Invalid Fed rate");
-        }
-
-        // Find the third card on RateWatch PK
-        const cards = document.querySelectorAll(".card");
-
-        if (cards.length >= 3) {
-            const fedCard = cards[2];
-
-            const rateElement = fedCard.querySelector(".rate");
-
-            if (rateElement) {
-                rateElement.textContent =
-                    lowerRate.toFixed(2) +
-                    "% – " +
-                    upperRate.toFixed(2) +
-                    "%";
-            }
-
-            // Update description
-            const details = fedCard.querySelectorAll("p");
-
-            if (details.length >= 2) {
-                details[1].textContent =
-                    "Federal Funds Target Range";
-            }
-
-            if (details.length >= 3) {
-                details[2].textContent =
-                    "Source: Federal Reserve • Updated " +
-                    latest.split(",")[0];
-            }
-        }
-
-    } catch (error) {
-
-        console.error("Fed rate error:", error);
-
-        const cards = document.querySelectorAll(".card");
-
-        if (cards.length >= 3) {
-            const fedCard = cards[2];
-
-            const rateElement = fedCard.querySelector(".rate");
-
-            if (rateElement) {
-                rateElement.textContent = "Unavailable";
-            }
-        }
-    }
-}
-
-// Load Fed rate
-loadFedRate();
-
-// Refresh every 30 minutes
-setInterval(loadFedRate, 30 * 60 * 1000);
+setInterval(loadRates, 10 * 60 * 1000);
