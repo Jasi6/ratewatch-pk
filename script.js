@@ -205,3 +205,94 @@ updateRates();
 
 // Refresh every 5 minutes
 setInterval(updateRates, 5 * 60 * 1000);
+// ===============================
+// LIVE US FEDERAL FUNDS RATE
+// ===============================
+
+async function loadFedRate() {
+    try {
+        const url =
+            "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTARL,DFEDTARU";
+
+        const response = await fetch(url, {
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error("Fed data request failed");
+        }
+
+        const csv = await response.text();
+
+        const lines = csv.trim().split("\n");
+
+        if (lines.length < 2) {
+            throw new Error("No Fed data received");
+        }
+
+        // Last row = latest available observation
+        const latest = lines[lines.length - 1];
+
+        const parts = latest.split(",");
+
+        const lowerRate = parseFloat(parts[1]);
+        const upperRate = parseFloat(parts[2]);
+
+        if (isNaN(lowerRate) || isNaN(upperRate)) {
+            throw new Error("Invalid Fed rate");
+        }
+
+        // Find the third card on RateWatch PK
+        const cards = document.querySelectorAll(".card");
+
+        if (cards.length >= 3) {
+            const fedCard = cards[2];
+
+            const rateElement = fedCard.querySelector(".rate");
+
+            if (rateElement) {
+                rateElement.textContent =
+                    lowerRate.toFixed(2) +
+                    "% – " +
+                    upperRate.toFixed(2) +
+                    "%";
+            }
+
+            // Update description
+            const details = fedCard.querySelectorAll("p");
+
+            if (details.length >= 2) {
+                details[1].textContent =
+                    "Federal Funds Target Range";
+            }
+
+            if (details.length >= 3) {
+                details[2].textContent =
+                    "Source: Federal Reserve • Updated " +
+                    latest.split(",")[0];
+            }
+        }
+
+    } catch (error) {
+
+        console.error("Fed rate error:", error);
+
+        const cards = document.querySelectorAll(".card");
+
+        if (cards.length >= 3) {
+            const fedCard = cards[2];
+
+            const rateElement = fedCard.querySelector(".rate");
+
+            if (rateElement) {
+                rateElement.textContent = "Unavailable";
+            }
+        }
+    }
+}
+
+// Load Fed rate
+loadFedRate();
+
+// Refresh every 30 minutes
+setInterval(loadFedRate, 30 * 60 * 1000);
