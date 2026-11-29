@@ -1,135 +1,207 @@
-// ========================================
-// RateWatch PK
-// Live Gold, USD/PKR and US Interest Rate
-// ========================================
+// ==========================================
+// RateWatch PK - Live Financial Data
+// ==========================================
 
-async function loadRates() {
+const USD_PKR_API =
+    "https://api.frankfurter.dev/v2/rate/usd/pkr";
 
-    // ==========================
-    // USD → PKR
-    // ==========================
+const GOLD_API =
+    "https://xaus.com/api/v1/spot?currency=USD&unit=oz&compact=1";
+
+
+// ------------------------------------------
+// Find the cards already present in index.html
+// ------------------------------------------
+
+const rateElements = document.querySelectorAll(".rate");
+const updatedElements = document.querySelectorAll(".updated");
+
+const goldRateElement = rateElements[0];
+const usdRateElement = rateElements[1];
+const fedRateElement = rateElements[2];
+
+const goldUpdatedElement = updatedElements[0];
+const usdUpdatedElement = updatedElements[1];
+const fedUpdatedElement = updatedElements[2];
+
+
+// ------------------------------------------
+// USD → PKR
+// ------------------------------------------
+
+async function loadUSD() {
+
     try {
-        const usdResponse = await fetch(
-            "https://api.frankfurter.app/latest?from=USD&to=PKR"
-        );
 
-        const usdData = await usdResponse.json();
-        const usdRate = usdData.rates.PKR;
+        const response = await fetch(USD_PKR_API);
 
-        document.getElementById("usd-rate").textContent =
-            "Rs. " + usdRate.toFixed(2);
+        if (!response.ok) {
+            throw new Error("USD API error");
+        }
 
-        document.getElementById("usd-update").textContent =
-            "Updated: " + new Date().toLocaleDateString();
+        const data = await response.json();
+
+        const usdPkr = data.rate;
+
+        usdRateElement.textContent =
+            "Rs. " + usdPkr.toFixed(2);
+
+        usdUpdatedElement.textContent =
+            "Updated: " + data.date;
+
+        return usdPkr;
 
     } catch (error) {
 
-        console.error("USD error:", error);
+        console.error("USD/PKR error:", error);
 
-        document.getElementById("usd-rate").textContent =
+        usdRateElement.textContent =
             "Unavailable";
 
-        document.getElementById("usd-update").textContent =
-            "Unable to load USD rate";
+        usdUpdatedElement.textContent =
+            "Unable to load rate";
+
+        return null;
     }
+}
 
 
-    // ==========================
-    // GOLD
-    // ==========================
+// ------------------------------------------
+// GOLD
+// ------------------------------------------
+
+async function loadGold(usdPkr) {
+
     try {
 
-        const goldResponse = await fetch(
-            "https://api.gold-api.com/price/XAU"
-        );
+        if (!usdPkr) {
+            throw new Error("USD/PKR unavailable");
+        }
 
-        const goldData = await goldResponse.json();
+        const response = await fetch(GOLD_API);
 
-        const goldUSD = goldData.price;
+        if (!response.ok) {
+            throw new Error("Gold API error");
+        }
+
+        const data = await response.json();
+
+        // Gold price in USD per troy ounce
+        const goldUsdPerOunce = data.spot_usd_oz;
 
         // 1 troy ounce = 31.1034768 grams
-        // 1 Pakistani tola = 11.6638038 grams
+        const gramsPerOunce = 31.1034768;
 
-        const goldPerTolaUSD =
-            (goldUSD / 31.1034768) * 11.6638038;
+        // 1 Pakistani tola = 11.6638125 grams
+        const gramsPerTola = 11.6638125;
 
+        // Convert USD/oz → PKR/oz
+        const goldPkrPerOunce =
+            goldUsdPerOunce * usdPkr;
 
-        // Get USD → PKR
-        const usdResponse = await fetch(
-            "https://api.frankfurter.app/latest?from=USD&to=PKR"
-        );
+        // Convert ounce → tola
+        const goldPkrPerTola =
+            goldPkrPerOunce *
+            (gramsPerTola / gramsPerOunce);
 
-        const usdData = await usdResponse.json();
+        goldRateElement.textContent =
+            "Rs. " +
+            Math.round(goldPkrPerTola).toLocaleString();
 
-        const usdRate = usdData.rates.PKR;
-
-        const goldPKR =
-            goldPerTolaUSD * usdRate;
-
-
-        document.getElementById("gold-rate").textContent =
-            "Rs. " + Math.round(goldPKR).toLocaleString();
-
-        document.getElementById("gold-update").textContent =
+        goldUpdatedElement.textContent =
             "International spot-derived rate";
 
     } catch (error) {
 
         console.error("Gold error:", error);
 
-        document.getElementById("gold-rate").textContent =
+        goldRateElement.textContent =
             "Unavailable";
 
-        document.getElementById("gold-update").textContent =
-            "Unable to load gold rate";
+        goldUpdatedElement.textContent =
+            "Unable to load gold price";
     }
+}
 
 
-    // ==========================
-    // US INTEREST RATE
-    // ==========================
+// ------------------------------------------
+// US FEDERAL FUNDS RATE
+// ------------------------------------------
+
+async function loadFedRate() {
+
     try {
 
+        /*
+         * FRED's DFF series represents the
+         * daily effective federal funds rate.
+         */
+
         const response = await fetch(
-            "https://api.stlouisfed.org/fred/series/observations?series_id=FEDFUNDS&file_type=json&api_key=abcdefghijklmnopqrstuvwxyz123456"
+            "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFF"
         );
 
-        const data = await response.json();
-
-        if (
-            data &&
-            data.observations &&
-            data.observations.length > 0
-        ) {
-
-            const observations = data.observations;
-
-            const latest =
-                observations[observations.length - 1];
-
-            document.getElementById("fed-rate").textContent =
-                latest.value + "%";
-
-            document.getElementById("fed-update").textContent =
-                "Federal Funds Rate";
-
-        } else {
-
-            throw new Error("No Fed data");
+        if (!response.ok) {
+            throw new Error("Fed API error");
         }
+
+        const csv = await response.text();
+
+        const lines = csv.trim().split("\n");
+
+        // Last valid observation
+        for (let i = lines.length - 1; i > 0; i--) {
+
+            const parts = lines[i].split(",");
+
+            const date = parts[0];
+            const value = parts[1];
+
+            if (value && value !== ".") {
+
+                fedRateElement.textContent =
+                    value + "%";
+
+                fedUpdatedElement.textContent =
+                    "Effective Federal Funds Rate • " +
+                    date;
+
+                return;
+            }
+        }
+
+        throw new Error("No Fed rate found");
 
     } catch (error) {
 
         console.error("Fed rate error:", error);
 
-        document.getElementById("fed-rate").textContent =
+        fedRateElement.textContent =
             "Unavailable";
 
-        document.getElementById("fed-update").textContent =
-            "Federal Funds Rate";
+        fedUpdatedElement.textContent =
+            "Unable to load Fed rate";
     }
 }
 
 
-// Load rates when page opens
-loadRates();
+// ------------------------------------------
+// START
+// ------------------------------------------
+
+async function updateRates() {
+
+    const usdPkr = await loadUSD();
+
+    await loadGold(usdPkr);
+
+    await loadFedRate();
+}
+
+
+// Initial load
+updateRates();
+
+
+// Refresh every 5 minutes
+setInterval(updateRates, 5 * 60 * 1000);
